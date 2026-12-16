@@ -23,6 +23,7 @@ from .validation import validate_source
 from .managed import managed_search, managed_index, managed_sync, managed_graph
 
 from .operator import dispatch as operator_dispatch, OPERATIONS as OPERATOR_OPERATIONS
+from .operator.errors import describe as describe_error
 
 from . import __version__ as VERSION
 
@@ -174,6 +175,6 @@ def main(argv=None):
         result['info']=runtime_info()
         print(json.dumps(result,ensure_ascii=False,indent=2 if args.pretty else None));return 1 if result.get('ok') is False or (args.action=='synapse' and result['status'] not in ('found','no_match')) else 0
     except (ValueError,RuntimeError,OSError,sqlite3.Error,subprocess.TimeoutExpired) as exc:
-        print(json.dumps({'error':'Operation timed out; no result reported' if isinstance(exc,subprocess.TimeoutExpired) else str(exc),'info':runtime_info()}));return 1
+        print(json.dumps({**describe_error(exc,str(args.action).replace('-','_')),'info':runtime_info()}));return 1
 
 if __name__=='__main__':raise SystemExit(main())
