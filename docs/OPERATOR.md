@@ -110,6 +110,23 @@ Read-only operations reject execution flags. This package deliberately does not
 implement legacy authoring, retirement, backup custody or route-edit proposals;
 those belong to the owning installation's administration/history policy.
 
+## Structured errors
+
+Failures keep the nonempty string `error` and add top-level, sanitized fields
+(schema 1): `error_schema_version`, `error_type`, `error_code`, `stage`,
+`child_exit_code` (int or null), `retryable`, `timed_out`, `timeout_seconds`
+(int or null) and, only when the child supplied a short lowercase identifier,
+`child_error_code` and `child_stage`. Codes include `framework_denied`
+(authorization; never retryable and never replaced by cached data),
+`framework_failed`, `framework_no_receipt`, `framework_timeout` (300 s
+framework, 120 s Git/GitHub, 30 s runtime check), `runtime_unsupported`,
+`git_command_failed`, `source_changed`, `profile_invalid` and publication
+codes such as `draft_identity_changed`, `publication_unverified` and
+`canonical_unverified`. Child stdout/stderr, paths and raw messages are never
+copied. A failed or timed-out `dump` returns the pending receipt (`ok:false`,
+`status:pending`, `retained:true`, unchanged `original_draft`/entry ID and
+hash) with the same fields; retry the same original. Exit code is 1.
+
 ## Portability limit and migration
 
 The current v3 record profile still requires America/Chicago and publishing

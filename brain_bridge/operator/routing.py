@@ -4,13 +4,14 @@
 import json
 import subprocess
 from pathlib import Path
+from .errors import OperatorError, run_child
 
 CONTROL_PATH = '.brain-bridge/publisher-route.json'
 
 def run(*args, cwd=None):
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=120)
+    result = run_child(args, 'git_github', 120, 'git_command_timeout', cwd=cwd)
     if result.returncode:
-        raise ValueError('Required operator Git/GitHub operation failed')
+        raise OperatorError('Required operator Git/GitHub operation failed', 'git_command_failed', 'git_github', exit_code=result.returncode)
     return result.stdout.strip()
 
 def git(root, *args):
