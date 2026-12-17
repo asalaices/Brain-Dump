@@ -114,8 +114,8 @@ def parser():
     operator.add_argument('operation',choices=OPERATOR_OPERATIONS)
     operator.add_argument('--entry');operator.add_argument('--output');operator.add_argument('--record')
     operator.add_argument('--execute',action='store_true');operator.add_argument('--yes',action='store_true')
-    operator.add_argument('--expected-generation',type=int,help='Optional dump binding supplied with --expected-policy-commit')
-    operator.add_argument('--expected-policy-commit',help='Bind dump to the caller-selected committed route/profile snapshot')
+    operator.add_argument('--expected-generation',type=int,help='Dump binding, or required by check-stage-route; supplied with --expected-policy-commit')
+    operator.add_argument('--expected-policy-commit',help='Bind dump or check-stage-route to the caller-selected committed route/profile snapshot')
     for command in sub.choices.values():
         command.add_argument('--json',action='store_true',help='Emit JSON (the default)')
         command.add_argument('--pretty',action='store_true',help='Indent the same JSON document')

@@ -98,6 +98,23 @@ bind its caller-selected snapshot before delegation; a changed generation or
 profile is rejected before planning or promotion. The policy commit may advance
 through unrelated changes only when its bound profile and generation agree.
 
+Version 0.8.8 adds the read-only `operator ... check-stage-route`, requiring both
+`--expected-generation` and `--expected-policy-commit` (execution flags are
+rejected). It is the stage-specific contract; the dump binding is unchanged.
+The expected policy commit must exist, be an ancestor of fresh `origin/main`,
+and commit a managed/managed route at that generation plus a managed profile.
+The fresh refreshed route and profile must then be managed/managed at the same
+generation with a semantically equal profile. Unrelated policy-commit/HEAD
+movement passes (`policy_commit_advanced`); changed profile, generation, mode,
+reader, a pause, or missing/invalid/unrelated history fails closed with
+sanitized `error_code` `stage_route_drift`, `stage_route_history_missing` or
+`stage_route_history_invalid`. Success returns `status: stage_route_verified`,
+`expected` and `current` route metadata, `read_only: true` and
+`authorization_established: false`: it is evidence only, never write authority.
+It never edits the checkout, index or refs (it only fetches origin objects)
+and never rebinds the caller's original policy commit; call it again at each
+boundary, and the actual create must still perform fresh native authorization.
+
 A paused writer returns a nonzero pending receipt and retains the original,
 without consulting the runtime for a dump. Changed routes/profiles, denied
 access or failed canonical verification withhold completion. Retry the same
