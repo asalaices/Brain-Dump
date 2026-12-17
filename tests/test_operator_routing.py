@@ -6,7 +6,7 @@ import tempfile,json,subprocess,unittest
 from unittest.mock import patch
 from brain_bridge.operator import routing as b, managed as m
 
-class RoutingTests(unittest.TestCase):
+class RoutingFixture(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name).resolve()/'repo';self.root.mkdir()
         b.git(self.root,'init','-q','-b','main');b.git(self.root,'config','user.name','Synthetic');b.git(self.root,'config','user.email','synthetic@example.invalid')
@@ -20,6 +20,8 @@ class RoutingTests(unittest.TestCase):
     def route(self,mode='paused',reader='managed',generation=1):
         file=self.root/b.CONTROL_PATH;file.parent.mkdir(exist_ok=True);file.write_text(json.dumps({'schema_version':2,'mode':mode,'reader':reader,'generation':generation}));self.commit()
 
+
+class RoutingTests(RoutingFixture):
     def test_uncommitted_policy_and_profile_do_not_activate(self):
         self.route('legacy','legacy',0);file=self.root/b.CONTROL_PATH;file.write_text(json.dumps({'schema_version':2,'mode':'managed','reader':'managed','generation':1}))
         (self.root/m.PROFILE_PATH).write_text(json.dumps(self.c))
@@ -71,3 +73,59 @@ class RoutingTests(unittest.TestCase):
         with patch.object(m,'named',return_value={'status':'plan'}) as call:
             self.assertEqual(m.create(self.c,'entry.json','/external/draft.json')['status'],'plan')
             call.assert_called_once_with(self.c,'create','--entry','entry.json','--output','/external/draft.json')
+
+
+class StageRouteTests(RoutingFixture):
+    def setUp(self):
+        super().setUp()
+        self.route('managed','managed',2)
+        self.profile=self.root/m.PROFILE_PATH;self.profile.write_text(json.dumps(self.c));self.commit()
+        self.remote=self.root.parent/'remote.git';b.run('git','clone','--bare',str(self.root),str(self.remote));b.git(self.root,'remote','add','origin',str(self.remote))
+        self.expected=b.git(self.root,'rev-parse','HEAD')
+
+    def advance(self,name='unrelated'):
+        (self.root/name).write_text(name);self.commit();b.git(self.root,'push','origin','main')
+
+    def check(self,generation=2,commit=None):
+        return b.check_stage_route(self.root,generation,commit or self.expected)
+
+    def code(self,**kwargs):
+        with self.assertRaises(b.OperatorError) as caught:self.check(**kwargs)
+        return caught.exception.code
+
+    def test_unchanged_route_passes_and_unrelated_head_movement_is_allowed(self):
+        result=self.check();self.assertTrue(result['ok']);self.assertFalse(result['policy_commit_advanced']);self.assertFalse(result['authorization_established'])
+        self.advance()
+        result=self.check();self.assertTrue(result['profile_unchanged']);self.assertTrue(result['policy_commit_advanced'])
+        self.assertEqual(result['expected']['policy_commit'],self.expected);self.assertNotEqual(result['current']['policy_commit'],self.expected)
+
+    def test_real_profile_generation_mode_or_reader_drift_is_refused(self):
+        self.c['cache_dir']='/synthetic/different-cache';self.profile.write_text(json.dumps(self.c));self.commit();b.git(self.root,'push','origin','main')
+        self.assertEqual(self.code(),'stage_route_drift')
+        self.c['cache_dir']=str(self.root/'cache');self.profile.write_text(json.dumps(self.c));self.commit()
+        for mode,reader,generation in (('managed','managed',3),('paused','managed',2),('legacy','legacy',2)):
+            with self.subTest(mode=mode,generation=generation):
+                self.route(mode,reader,generation);b.git(self.root,'push','origin','main')
+                self.assertEqual(self.code(),'stage_route_drift')
+
+    def test_missing_invalid_or_unrelated_history_is_refused(self):
+        self.assertEqual(self.code(commit='0'*40),'stage_route_history_missing')
+        self.assertEqual(self.code(generation=1),'stage_route_history_invalid')
+        first=b.git(self.root,'rev-list','--max-parents=0','HEAD')
+        self.assertEqual(self.code(commit=first),'stage_route_history_invalid')
+        b.git(self.root,'checkout','-q','-b','side',first);self.route('managed','managed',2)
+        side=b.git(self.root,'rev-parse','HEAD');b.git(self.root,'checkout','-q','main')
+        self.assertEqual(self.code(commit=side),'stage_route_history_missing')
+
+    def test_check_is_read_only_for_checkout_index_and_branches(self):
+        self.advance()
+        snapshot=lambda:(b.git(self.root,'rev-parse','HEAD'),b.git(self.root,'status','--porcelain','--untracked-files=all'),b.git(self.root,'for-each-ref'))
+        before=snapshot();self.check();self.assertEqual(before,snapshot())
+
+    def test_dispatch_requires_binding_and_rejects_execution(self):
+        from brain_bridge import operator as op
+        for kwargs in ({},{'expected_generation':2},{'expected_policy_commit':self.expected},{'expected_generation':2,'expected_policy_commit':'abc'},
+                       {'expected_generation':2,'expected_policy_commit':self.expected,'execute':True,'yes':True}):
+            with self.subTest(kwargs=kwargs),self.assertRaises(ValueError):op.dispatch(str(self.root),'check-stage-route',**kwargs)
+        result=op.dispatch(str(self.root),'check-stage-route',expected_generation=2,expected_policy_commit=self.expected)
+        self.assertEqual(result['status'],'stage_route_verified')

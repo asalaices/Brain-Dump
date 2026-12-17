@@ -79,3 +79,31 @@ def require_managed_promotion_route(root,initial):
     after,_=control_json(root,current['policy_commit'],'.brain-bridge/managed-runtime.json')
     if before!=after:raise ValueError('Managed runtime profile changed; review and retry original draft')
     return current
+
+def check_stage_route(root,expected_generation,expected_policy_commit):
+    """Read-only stage guard: the caller's original committed managed route/profile must still hold.
+
+    Unrelated policy-commit/HEAD movement passes only when mode, reader, generation and the
+    managed runtime profile are semantically unchanged. Never writes, rebinds or authorizes.
+    """
+    def fail(message,code):raise OperatorError(message,code,'stage_route',retryable=False)
+    commit=expected_policy_commit
+    probe=subprocess.run(['git','-C',str(root),'cat-file','-e',commit+'^{commit}'],capture_output=True)
+    if probe.returncode:fail('Expected stage route history is unavailable','stage_route_history_missing')
+    try:historical=publisher_route(root,commit)
+    except ValueError:fail('Expected stage route history is invalid','stage_route_history_invalid')
+    if historical['mode']!='managed' or reader_route(historical)!='managed' or historical['generation']!=expected_generation:
+        fail('Expected stage route does not match its committed managed route','stage_route_history_invalid')
+    try:profile,_=control_json(root,commit,'.brain-bridge/managed-runtime.json')
+    except ValueError:fail('Expected stage route profile is invalid','stage_route_history_invalid')
+    if profile is None:fail('Expected stage route has no committed managed profile','stage_route_history_missing')
+    git(root,'fetch','origin','main')
+    ancestor=subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',commit,'origin/main'],capture_output=True)
+    if ancestor.returncode:fail('Expected stage route is not part of the canonical route history','stage_route_history_invalid')
+    try:current=require_managed_promotion_route(root,historical)
+    except OperatorError:raise
+    except ValueError as exc:fail(str(exc),'stage_route_drift')
+    return {'ok':True,'status':'stage_route_verified','read_only':True,'authorization_established':False,
+        'expected':{'mode':'managed','reader':'managed','generation':expected_generation,'policy_commit':commit},
+        'current':{'mode':current['mode'],'reader':reader_route(current),'generation':current['generation'],'policy_commit':current['policy_commit']},
+        'profile_unchanged':True,'policy_commit_advanced':current['policy_commit']!=commit}
