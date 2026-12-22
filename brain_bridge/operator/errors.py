@@ -3,6 +3,7 @@
 """Sanitized structured operator errors; never carries child stdout/stderr."""
 import re
 import subprocess
+import uuid
 
 SCHEMA_VERSION = 1
 _TOKEN = re.compile(r'[a-z][a-z0-9_]{0,63}')
@@ -14,10 +15,27 @@ def token(value):
     return value if isinstance(value, str) and _TOKEN.fullmatch(value) else None
 
 
+_IDENTITY={'sha256':re.compile(r'[0-9a-f]{64}'),'commit':re.compile(r'[0-9a-f]{40}'),'path':re.compile(r'records/[0-9]{4}/[0-9]{2}/[A-Za-z0-9_.-]{1,200}[.]json')}
+
+
+def identity_fields(value):
+    """Allowlist immutable record identity from a child receipt; anything else is dropped."""
+    if not isinstance(value,dict):return {}
+    result={}
+    entry=value.get('entry_id')
+    try:
+        if isinstance(entry,str) and str(uuid.UUID(entry))==entry:result['entry_id']=entry
+    except ValueError:pass
+    for key,pattern in _IDENTITY.items():
+        item=value.get(key)
+        if isinstance(item,str) and pattern.fullmatch(item):result[key]=item
+    return result
+
+
 class OperatorError(ValueError):
     """ValueError subclass so existing handlers keep working; adds stable metadata."""
 
-    def __init__(self, message, code, stage, *, exit_code=None, timeout=None, retryable=None, child_code=None, child_stage=None):
+    def __init__(self, message, code, stage, *, exit_code=None, timeout=None, retryable=None, child_code=None, child_stage=None, child_identity=None):
         super().__init__(message)
         self.code = code
         self.stage = stage
@@ -26,6 +44,7 @@ class OperatorError(ValueError):
         self.retryable = code in _RETRYABLE if retryable is None else bool(retryable)
         self.child_code = token(child_code)
         self.child_stage = token(child_stage)
+        self.child_identity = identity_fields(child_identity)
 
 
 def describe(exc, stage=None):
@@ -49,6 +68,9 @@ def describe(exc, stage=None):
     child_stage = getattr(exc, 'child_stage', None)
     if child_stage:
         meta['child_stage'] = child_stage
+    identity = getattr(exc, 'child_identity', None)
+    if identity:
+        meta['child_identity'] = identity
     return meta
 
 

@@ -92,6 +92,30 @@ class PendingPublicationTests(unittest.TestCase):
         self.assertEqual((r['error_code'],r['published'],r['retained']),('draft_identity_changed',False,True));self.assertTrue(r['error'])
 
 
+class IdentityAllowlistTests(unittest.TestCase):
+    ENTRY='123e4567-e89b-42d3-a456-426614174000'
+
+    def test_child_failure_keeps_only_validated_identity(self):
+        receipt=json.dumps({'error':SECRET,'entry_id':self.ENTRY,'sha256':'a'*64,'commit':'b'*40,'path':'records/2026/12/x.json','branch':SECRET,'token':SECRET})
+        with patch.object(managed,'runtime_check'),patch.object(managed,'run_child',return_value=child(1,receipt,SECRET)):
+            with self.assertRaises(OperatorError) as ctx:managed.invoke(C,'publish')
+        meta=describe(ctx.exception)
+        self.assertEqual(meta['child_identity'],{'entry_id':self.ENTRY,'sha256':'a'*64,'commit':'b'*40,'path':'records/2026/12/x.json'})
+        self.assertNotIn(SECRET,json.dumps(meta))
+
+    def test_untrusted_identity_values_are_dropped(self):
+        receipt=json.dumps({'error':'x','entry_id':'not-a-uuid','sha256':'A'*64,'commit':'b'*39,'path':'../../etc/passwd'})
+        with patch.object(managed,'runtime_check'),patch.object(managed,'run_child',return_value=child(1,receipt)):
+            with self.assertRaises(OperatorError) as ctx:managed.invoke(C,'publish')
+        self.assertNotIn('child_identity',describe(ctx.exception))
+
+    def test_planned_identity_survives_failure_before_any_publish_receipt(self):
+        planned={'entry_id':self.ENTRY,'path':'records/2026/12/x.json','sha256':'a'*64,'source':'synthetic'}
+        with patch.object(managed,'check_record',return_value=planned),patch.object(managed,'synchronize',side_effect=OperatorError('Operation timed out; no result reported','framework_timeout','framework_managed_sync',timeout=300)):
+            r=managed.publish(Path('/r'),'/draft/original.json',C,{'mode':'managed','generation':1},lambda s:None,lambda *a:'',True,True)
+        self.assertEqual((r['entry_id'],r['sha256'],r['retained'],r['published'],r['original_draft']),(self.ENTRY,'a'*64,True,False,'/draft/original.json'))
+
+
 class CliContractTests(unittest.TestCase):
     def run_cli(self,exc):
         out=io.StringIO()
