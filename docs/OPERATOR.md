@@ -136,3 +136,23 @@ A private integration retains its own thin-adapter, registered-bootstrap and
 retired-history protection tests. The completed pre-cutover dual-run comparison
 against an old private producer can be retired with its historic receipts intact;
 public runtime tests must not import that private producer as an oracle.
+
+
+## Structured operation failures (CAP4)
+
+Failed operator, create and publish commands retain a nonzero exit and an `error` string for existing
+callers. They also return `error_details` schema version 1: `code`, `operation`,
+`retryable`, and `outcome_unknown`. Nested operator handling may add a fixed
+`boundary` while retaining the originating operation. Codes distinguish authorization, contract,
+filesystem, unsupported runtime, timeout, process and other operation failures. Messages are fixed
+public descriptions; raw exception text, command arguments and subprocess output
+are never copied into these receipts. Valid original entry ID, record path and
+SHA-256 are retained when supplied by the underlying receipt.
+
+A dump failure, including its planning step, reports `status: pending`,
+`published: false`, `canonical_verified: false`, and `retained: true`. Keep the
+same immutable draft. A timeout has an unknown outcome: inspect canonical and
+pending state before retrying. `retryable` describes the failure category; it
+is not authorization to publish, change a route or regenerate an identity.
+Successful receipts retain their existing shape. These fields require the updated
+framework; this source change does not install or activate a new local runtime.

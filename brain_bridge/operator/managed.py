@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import re
 import subprocess
+from ..errors import OperationFailure, failure
 
 PROFILE_PATH='.brain-bridge/managed-runtime.json'
 MINIMUM=(0,8,0)
@@ -35,12 +36,33 @@ def runtime_check(c):
 
 
 def invoke(c,action,*options):
-    runtime_check(c)
     command=[c['cli'],action,'--identity-repo',c['identity_repo'],'--repo',c['source_repo'],*options,'--json']
-    result=subprocess.run(command,capture_output=True,text=True,timeout=300)
+    try:
+        runtime_check(c)
+        result=subprocess.run(command,capture_output=True,text=True,timeout=300)
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise OperationFailure(failure(exc, action)) from exc
     try:value=json.loads(result.stdout)
-    except ValueError as exc:raise ValueError('Managed framework returned no valid receipt') from exc
-    if result.returncode or not isinstance(value,dict) or 'error' in value:raise ValueError('Managed framework denied or failed the operation; no fallback is permitted')
+    except ValueError as exc:
+        raise OperationFailure(failure(exc, action)) from exc
+    if not isinstance(value,dict):
+        raise OperationFailure(failure(ValueError('Invalid receipt'), action))
+    if result.returncode or 'error' in value or value.get('ok') is False:
+        details=value.get('error_details')
+        if isinstance(details,dict) and details.get('schema_version') == 1 and details.get('code') in ('authorization_denied','contract_error','filesystem_error','timeout','process_error','operation_error','runtime_unsupported'):
+            code=details['code']
+            from ..errors import MESSAGES, identity_fields
+            receipt={'ok':False,'error':MESSAGES[code],'error_type':'OperationFailure',
+                     'error_details':{'schema_version':1,'code':code,'operation':action,
+                                      'retryable':code in ('timeout','process_error'),'outcome_unknown':code=='timeout'},
+                     **identity_fields(value)}
+        else:
+            # Classification may inspect a bounded legacy error but never emit it.
+            message=value.get('error')
+            exc=ValueError(message[:2048] if isinstance(message,str) else 'Invalid receipt')
+            receipt=failure(exc, action, value)
+        raise OperationFailure(receipt)
+
     return value
 
 
@@ -81,10 +103,11 @@ def publish(root,path,c,initial,refresh_route,gh,execute=False,yes=False):
     pending={'ok':False,'status':'pending','original_draft':str(path),'published':False,'canonical_verified':False}
     if initial['mode']=='paused':return {**pending,'reason':'publisher_paused','retained':True}
     if initial['mode']!='managed':raise ValueError('Managed publisher route is not active')
-    planned=check_record(c,path)
-    if not execute:return {**planned,'executed':False,'route_generation':initial['generation']}
     receipt=None
     try:
+        planned=check_record(c,path)
+        pending.update({k:planned[k] for k in ('entry_id','path','sha256') if k in planned})
+        if not execute:return {**planned,'executed':False,'route_generation':initial['generation']}
         refresh_route(initial)
         synchronize(c)
         receipt=invoke(c,'publish','--record',str(path),'--push','--yes')
@@ -107,4 +130,4 @@ def publish(root,path,c,initial,refresh_route,gh,execute=False,yes=False):
         if exported['source']['commit']!=verified['commit'] or sum(e.get('id')==verified['entry_id'] for e in exported['entries'])!=1:raise ValueError('Canonical entry uniqueness or source snapshot differs')
         return {**verified,'ok':True,'executed':True,'route_generation':initial['generation'],'original_draft':str(path),'source_operator_merged':bool(receipt.get('status')=='pending_review'),'checks':'advisory; normal repository merge policy remains enforced'}
     except (ValueError,OSError,RuntimeError,subprocess.SubprocessError,json.JSONDecodeError) as exc:
-        return {**pending,'error_type':type(exc).__name__,'retained':True,'receipt':receipt}
+        return {**failure(exc, 'dump', retained=True), **pending, 'retained':True, 'receipt':receipt}

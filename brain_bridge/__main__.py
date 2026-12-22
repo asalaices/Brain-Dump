@@ -174,6 +174,13 @@ def main(argv=None):
         result['info']=runtime_info()
         print(json.dumps(result,ensure_ascii=False,indent=2 if args.pretty else None));return 1 if result.get('ok') is False or (args.action=='synapse' and result['status'] not in ('found','no_match')) else 0
     except (ValueError,RuntimeError,OSError,sqlite3.Error,subprocess.TimeoutExpired) as exc:
-        print(json.dumps({'error':'Operation timed out; no result reported' if isinstance(exc,subprocess.TimeoutExpired) else str(exc),'info':runtime_info()}));return 1
+        if args.action in ('operator', 'create', 'publish'):
+            from .errors import failure
+            operation='operator.' + args.operation if args.action == 'operator' else args.action
+            result=failure(exc, operation)
+            result['info']=runtime_info()
+        else:
+            result={'error':'Operation timed out; no result reported' if isinstance(exc,subprocess.TimeoutExpired) else str(exc),'info':runtime_info()}
+        print(json.dumps(result));return 1
 
 if __name__=='__main__':raise SystemExit(main())
