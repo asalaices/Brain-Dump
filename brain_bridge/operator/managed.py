@@ -5,7 +5,7 @@ from pathlib import Path
 import json
 import re
 import subprocess
-from .errors import OperatorError, describe, run_child, token
+from .errors import OperatorError, describe, identity_fields, run_child, token
 
 PROFILE_PATH='.brain-bridge/managed-runtime.json'
 TIMEOUT=300
@@ -46,7 +46,7 @@ def invoke(c,action,*options):
     if result.returncode or not isinstance(value,dict) or 'error' in value:
         child=value.get('error_code') if isinstance(value,dict) else None
         denied=isinstance(value,dict) and token(child) in ('denied','access_denied','unauthorized','forbidden')
-        raise OperatorError('Managed framework denied or failed the operation; no fallback is permitted','framework_denied' if denied else 'framework_failed',stage,exit_code=result.returncode,retryable=False if denied else None,child_code=child,child_stage=value.get('stage') if isinstance(value,dict) else None)
+        raise OperatorError('Managed framework denied or failed the operation; no fallback is permitted','framework_denied' if denied else 'framework_failed',stage,exit_code=result.returncode,retryable=False if denied else None,child_code=child,child_stage=value.get('stage') if isinstance(value,dict) else None,child_identity=value)
     return value
 
 
@@ -89,6 +89,7 @@ def publish(root,path,c,initial,refresh_route,gh,execute=False,yes=False):
     if initial['mode']!='managed':raise OperatorError('Managed publisher route is not active','route_inactive','publish_plan')
     planned=check_record(c,path)
     if not execute:return {**planned,'executed':False,'route_generation':initial['generation']}
+    pending.update(identity_fields(planned))
     receipt=None
     try:
         refresh_route(initial)
