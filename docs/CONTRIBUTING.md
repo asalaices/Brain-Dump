@@ -37,6 +37,25 @@ Commit, push, review/merge and checkout synchronization are distinct stages:
 follow the task's actual authorization and repository protections, never infer
 approval from an instruction pointer or a publication receipt.
 
+## Mandatory branch cleanup after merge
+
+Once an agent has verified that its task branch is merged into authoritative
+`main` — a merged pull request, or the branch tip is an ancestor of
+`origin/main` — it must in the same session delete its own remote branch,
+delete its own local branch, remove its own task worktree, and run
+`git fetch --prune`. Work is not complete until that cleanup is done or a
+blocker is reported.
+
+Never delete a branch that is dirty, has unpushed commits (pending flush),
+has an open pull request, is protected (`main` or the default branch), is
+checked out in another worktree, or was not created by this session. Never
+force-delete unmerged work, including `git branch -D` on an unmerged branch.
+Never use `--no-verify`. Report such cases as pending.
+
+GitHub Automatically delete head branches is enabled. A remote branch already
+gone after merge counts as success; still delete the local branch and remove
+the task worktree.
+
 ## Native validation and release ownership
 
 Run from the task checkout with Python 3.11+ and Git:
