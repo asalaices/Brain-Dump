@@ -36,6 +36,30 @@ class RecordProfileTests(unittest.TestCase):
                     validate_record(record)
         validate_record(self.record)
 
+    def test_codex_and_grok_preserve_authored_identity_and_history_bytes(self):
+        for agent in ('codex', 'grok'):
+            with self.subTest(agent=agent):
+                record = copy.deepcopy(self.record)
+                record['entry']['agent'] = agent
+                original = json.dumps(record, sort_keys=True)
+                validate_record(record, profile=MASTER01_PROFILE)
+                validate_history(record, profile=MASTER01_PROFILE)
+                self.assertEqual(json.dumps(record, sort_keys=True), original)
+        for agent in ('unknown-producer', 'SYNTHETIC-SECRET-INPUT'):
+            record = copy.deepcopy(self.record)
+            record['entry']['agent'] = agent
+            with self.assertRaises(ContractError) as error:
+                validate_record(record, profile=MASTER01_PROFILE)
+            self.assertEqual(error.exception.code, 'record_agent_unsupported')
+            self.assertFalse(error.exception.retryable)
+            self.assertNotIn(agent, str(error.exception))
+
+    def test_custom_profile_does_not_inherit_new_default_agents(self):
+        profile = parse_profile(UTC_PROFILE)
+        for agent in ('codex', 'grok'):
+            with self.assertRaises(ContractError):
+                validate_record(self.portable(agent), profile=profile)
+
     def test_explicit_profile_accepts_other_installations(self):
         profile = parse_profile(UTC_PROFILE)
         for agent, zone in (("claude", "UTC"), ("copilot", "Europe/Berlin")):

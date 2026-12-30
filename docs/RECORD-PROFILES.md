@@ -2,8 +2,14 @@
 
 Schema 3 records are validated against a *record profile* that lists the allowed
 IANA timezones and publishing agent identifiers. Without configuration the
-strict `master-01-v3` profile applies (`America/Chicago`; `copilot`, `chatgpt`),
-so existing history and installations validate exactly as before.
+strict `master-01-v3` profile applies (`America/Chicago`; `copilot`, `chatgpt`, `codex`, `grok`),
+preserving existing historical bytes and timezone rules. Release 0.8.9 explicitly
+recognizes Codex and Grok producer labels; this is provenance compatibility,
+not repository authorization. Custom profiles remain exact allowlists, and
+unknown agents still fail closed. Unsupported producers return the safe,
+non-retryable `record_agent_unsupported` classification through the managed
+operator instead of an opaque retryable failure. Never relabel an authored
+entry or regenerate its UUID to make validation pass.
 
 An installation opts in to another reviewed profile by setting
 `BRAIN_BRIDGE_RECORD_PROFILE` to a regular JSON file (up to 64 KiB):

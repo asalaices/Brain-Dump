@@ -72,6 +72,24 @@ class CreateBoundaryTests(unittest.TestCase):
         self.assertNotIn(SECRET,json.dumps(meta));self.assertIn('--output',run.call_args.args[0])
 
 
+class ProducerProfileFailureTests(unittest.TestCase):
+    def test_unsupported_producer_keeps_safe_actionable_code_and_is_not_retryable(self):
+        from brain_bridge.contract import UnsupportedPublishingAgent
+        inner = describe(UnsupportedPublishingAgent('Reviewed producer compatibility required'))
+        self.assertEqual(inner['error_code'], 'record_agent_unsupported')
+        self.assertFalse(inner['retryable'])
+        inner['error'] = SECRET
+        with patch.object(managed, 'runtime_check'), patch.object(managed, 'run_child', return_value=child(1, json.dumps(inner), SECRET)):
+            with self.assertRaises(OperatorError) as error:
+                managed.create(C, '/synthetic/entry.json', '/synthetic/original.json')
+        outer = describe(error.exception)
+        self.assertEqual(outer['stage'], 'framework_create')
+        self.assertEqual(outer['child_error_code'], 'record_agent_unsupported')
+        self.assertEqual(outer['child_stage'], 'record_validation')
+        self.assertFalse(outer['retryable'])
+        self.assertNotIn(SECRET, json.dumps(outer))
+
+
 class PendingPublicationTests(unittest.TestCase):
     def publish(self,**kw):
         planned={'entry_id':'e1','path':'p','sha256':'h','source':'synthetic'}
