@@ -149,10 +149,13 @@ onward) with the same fields; retry the same original. Exit code is 1.
 
 ## Portability limit and migration
 
-The current v3 record profile still requires America/Chicago and publishing
-agents `copilot` or `chatgpt`. Packaging the operator does not silently relax
-that format. Configurable reviewed record profiles are separate BDT follow-up
-work; unsupported identities must not be mislabeled to pass validation.
+The default v3 record profile requires America/Chicago and publishing agents
+`copilot`, `chatgpt`, `codex` or `grok` as of release 0.8.9. This explicit producer
+compatibility extension grants no read/write access, changes no route and
+rewrites no history. Custom reviewed profiles remain exact allowlists; see
+[record profiles](RECORD-PROFILES.md). Unsupported identities must not be
+mislabeled to pass validation. The managed error exposes the safe child code
+`record_agent_unsupported`, with `retryable:false`; raw child output stays private.
 
 An existing installation should first build/test the package, upgrade through
 its registered runtime owner with rollback, and only then replace its old

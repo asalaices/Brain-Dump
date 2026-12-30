@@ -81,6 +81,23 @@ class AdapterTests(unittest.TestCase):
         return managed_create(self.identity, self.repo, 'primary', self.authored, self.output,
                               authority=self.api, **options)
 
+    def test_codex_and_grok_creation_retries_keep_original_identity_and_bytes(self):
+        for index, agent in enumerate(('codex', 'grok')):
+            with self.subTest(agent=agent):
+                self.entry['agent'] = agent
+                self.write_entry()
+                self.output = self.root / (agent + '-draft.json')
+                authored = self.authored.read_bytes()
+                receipt = self.create(execute=True, yes=True)
+                raw = self.output.read_bytes()
+                self.assertEqual(json.loads(raw)['entry'], self.entry)
+                self.assertEqual(receipt['entry_id'], self.entry['id'])
+                again = self.create(execute=True, yes=True)
+                self.assertEqual(again['sha256'], receipt['sha256'])
+                self.assertEqual(self.output.read_bytes(), raw)
+                self.assertEqual(self.authored.read_bytes(), authored)
+                self.assertIn('write', self.api.operations)
+
     def test_export_latest_and_status_reauthorize_without_mutation(self):
         before = self.record.read_bytes()
         index = (self.repo / '.git/index').read_bytes()

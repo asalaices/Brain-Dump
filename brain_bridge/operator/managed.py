@@ -46,7 +46,7 @@ def invoke(c,action,*options):
     if result.returncode or not isinstance(value,dict) or 'error' in value:
         child=value.get('error_code') if isinstance(value,dict) else None
         denied=isinstance(value,dict) and token(child) in ('denied','access_denied','unauthorized','forbidden')
-        raise OperatorError('Managed framework denied or failed the operation; no fallback is permitted','framework_denied' if denied else 'framework_failed',stage,exit_code=result.returncode,retryable=False if denied else None,child_code=child,child_stage=value.get('stage') if isinstance(value,dict) else None,child_identity=value)
+        raise OperatorError('Managed framework denied or failed the operation; no fallback is permitted','framework_denied' if denied else 'framework_failed',stage,exit_code=result.returncode,retryable=False if denied or token(child)=='record_agent_unsupported' else None,child_code=child,child_stage=value.get('stage') if isinstance(value,dict) else None,child_identity=value)
     return value
 
 

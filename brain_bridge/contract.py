@@ -34,6 +34,13 @@ class ContractError(ValueError):
     pass
 
 
+class UnsupportedPublishingAgent(ContractError):
+    """Stable, non-retryable classification without echoing untrusted input."""
+    code = 'record_agent_unsupported'
+    stage = 'record_validation'
+    retryable = False
+
+
 @dataclass(frozen=True)
 class RecordProfile:
     """Reviewed policy for the timezones and publishing agents a v3 record may use."""
@@ -43,7 +50,7 @@ class RecordProfile:
     default_timezone: str
 
 
-MASTER01_PROFILE = RecordProfile('master-01-v3', ('America/Chicago',), ('copilot', 'chatgpt'), 'America/Chicago')
+MASTER01_PROFILE = RecordProfile('master-01-v3', ('America/Chicago',), ('copilot', 'chatgpt', 'codex', 'grok'), 'America/Chicago')
 
 
 def parse_profile(document):
@@ -119,7 +126,7 @@ def validate_record(record, path=None, profile=None):
         if key not in entry or not isinstance(entry[key], expected):
             raise ContractError(f"Missing or invalid entry.{key}")
     if entry["agent"] not in profile.agents:
-        raise ContractError(f"The {profile.name} profile requires a supported publishing agent")
+        raise UnsupportedPublishingAgent("The active record profile does not support this publishing agent; use a reviewed compatible profile/runtime without relabeling the original entry")
     validate_provenance(entry["provenance"])
     try:
         uid = UUID(entry["id"])
